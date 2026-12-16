@@ -147,7 +147,7 @@ jobs:
           ccache -s
 
       - name: Save compiler cache
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@v4
         with:
           path: bba/.local-deps/ccache
