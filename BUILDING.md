@@ -26,7 +26,7 @@ Never commit game files, recompiled output, translated shaders or caches.
 
 ## GitHub Actions (this fork)
 
-`.github/workflows/build.yml` builds the fork on every push to `main` or `actions` (or by hand: Actions → Build → Run workflow):
+`.github/workflows/build.yml` builds the fork on every push to `main` or `actions` (or by hand: Actions → Build → Run workflow; the APK job is .github/workflows/apk.yml, called from build.yml: early, next to a tool build, as ds3-recomp-apk-early, and after the release as ds3-recomp-apk):
 
 - **APK** (artifact `ds3-recomp-apk`): Bloodborne-Android at its pin, `tools/ci/prepare_bb_android.sh` (build_bb_android.sh's edits + the
   v0.4 patch set in `tools/ci/v04_patches.txt`: every patch up to 0379 but 0340 and 0375, then build_play_1211k.sh's list), built as
