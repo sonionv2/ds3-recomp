@@ -249,7 +249,7 @@ jobs:
     # After the tool jobs when they ran (the APK bundles the new package); also when they were skipped or failed (then it takes the release
     # as it is, or none).
     needs: [plan, release]
-    if: always() && needs.plan.result == 'success'
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     uses: ./.github/workflows/apk.yml
     with:
       artifact: ds3-recomp-apk
