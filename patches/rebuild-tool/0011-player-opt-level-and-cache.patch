@@ -1,0 +1,67 @@
+Subject: [PATCH] player: -O0..-O3 and --cache (sonionv2 fork, PC builds)
+
+diff --git a/src/player.cpp b/src/player.cpp
+index 40ea6d6..8410e2f 100644
+--- a/src/player.cpp
++++ b/src/player.cpp
+@@ -124,6 +124,8 @@ void playerUsage() {
+         "  --tso=<level>, --tso-ranges <file>, --tso-unaligned=check|trap, --lock-dmb, --host <profile>\n"
+         "                     memory ordering of the compiled code (off | mono | full | paranoid; default off) and the target profile: as bb-recomp --elf (see its usage)\n"
+         "  --keep-work        keep the work folder (<out>/work: the game image and the object files)\n"
++        "  -O0 .. -O3         the optimisation level of the compile (default -O1; the DS3 app builds at -O2)\n"
++        "  --cache            keep the compiled pieces in <out>/.bbwork and reuse the unchanged ones next time (--resume)\n"
+         "\n"
+         "It takes a few minutes and needs about 3 GB of free disk space while it works. Then copy the game folder (or just its aot folder,\n"
+         "next to eboot.bin) to the phone and choose it as the game folder in the app (Menu -> Game folder): the app imports the native\n"
+@@ -185,6 +187,10 @@ int playerMain(int argc, char** argv) {
+   std::string gameArg, pkgsArg, outArg = "bb-recomp-out", variantsArg, jobs, memFraction, toolArg, extraArg, tsoRangesArg, hostArg;
+   std::vector<std::string> passArgs; // options handed to the compile as they are (memory ordering)
+   bool keepWork = false, noVariants = false;
++  // sonionv2 fork (tools/ci, 0011): -O0..-O3 for the compile (the phone builds at -O2: the app's AotBuild.OPT); --cache keeps the
++  // compiled pieces in <out>/.bbwork between runs and hands the compile --resume, so a second run reuses what did not change.
++  std::string optLevel = "-O1";
++  bool cache = false;
+   std::string checkOnly;
+   for (int i = 1; i < argc; ++i) {
+     auto is = [&](const char* s) { return !strcmp(argv[i], s); };
+@@ -201,6 +207,8 @@ int playerMain(int argc, char** argv) {
+     else if (is("--host")) hostArg = arg();
+     else if (is("--no-variants")) noVariants = true;
+     else if (is("--keep-work")) keepWork = true;
++    else if (is("-O0") || is("-O1") || is("-O2") || is("-O3")) optLevel = argv[i];
++    else if (is("--cache")) cache = true;
+     else if (is("--pkg-tool")) toolArg = arg();
+     else if (is("--machine")) g_machine = true;
+     else if (is("--check-pkg")) checkOnly = arg();
+@@ -236,7 +244,20 @@ int playerMain(int argc, char** argv) {
+   fs::create_directories(out, ec);
+   if (!fs::is_directory(out)) die("cannot create the output folder " + out.string());
+   fs::path work = out / ".bbwork";
+-  fs::remove_all(work, ec);
++  if (cache) keepWork = true;
++  if (cache && fs::is_directory(work)) {
++    // Only the compiled pieces stay (libbbaot.so.NNN.o and their .stat files): the compile checks each against its inputs (--resume).
++    size_t kept = 0;
++    for (auto& e : fs::directory_iterator(work, ec)) {
++      const std::string n = e.path().filename().string();
++      const bool piece = n.rfind("libbbaot.so.", 0) == 0 && (n.size() > 2 && (n.compare(n.size() - 2, 2, ".o") == 0 || n.compare(n.size() - 7, 7, ".o.stat") == 0));
++      if (piece) { ++kept; continue; }
++      std::error_code e3; fs::remove_all(e.path(), e3);
++    }
++    printf("  cache: %zu compiled pieces kept from the last build (%s)\n", kept, work.string().c_str());
++  } else {
++    fs::remove_all(work, ec);
++  }
+   fs::create_directories(work, ec);
+   if (!fs::is_directory(work)) die("cannot create the work folder " + work.string());
+   auto cleanup = [&] { if (!keepWork) { std::error_code e2; fs::current_path(out, e2); fs::remove_all(work, e2); } };
+@@ -324,7 +345,8 @@ int playerMain(int argc, char** argv) {
+   step("analyse", "Analysing and recompiling the game's code (a few minutes; the memory plan below fits your RAM)");
+   const auto tc = clk::now();
+   std::vector<std::string> args = {"bb-recomp", "--boot", boot.string(), "--elf", elf.string(), "--prx-dir", (game / "sce_module").string(),
+-                                   "--so", "libbbaot.so", "--stats", (work / "compile.txt").string(), "-O1"};
++                                   "--so", "libbbaot.so", "--stats", (work / "compile.txt").string(), optLevel};
++  if (cache) { args.push_back("--resume"); args.push_back("--shards"); args.push_back("256"); }
+   if (!jobs.empty()) { args.push_back("--jobs"); args.push_back(jobs); }
+   if (!memFraction.empty()) { args.push_back("--mem-fraction"); args.push_back(memFraction); }
+   if (!extraArg.empty()) {  // the compile runs inside the work folder: an absolute path, checked now

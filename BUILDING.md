@@ -23,3 +23,20 @@ This repository holds the complete set of changes as patch series against pinned
 The scripts expect the project at `/mnt/c/Personal Project/DS3 Recomp` (also reachable as `/mnt/c/ds3`) and a work tree in `~/ds3w`. Override `PROJ`, `WORK` or `WT` where a script offers it, or edit the paths.
 
 Never commit game files, recompiled output, translated shaders or caches.
+
+## GitHub Actions (this fork)
+
+`.github/workflows/build.yml` builds the fork on every push to `main` or `actions` (or by hand: Actions → Build → Run workflow):
+
+- **APK** (artifact `ds3-recomp-apk`): Bloodborne-Android at its pin, `tools/ci/prepare_bb_android.sh` (build_bb_android.sh's edits + the
+  v0.4 patch set in `tools/ci/v04_patches.txt`: every patch up to 0379 but 0340 and 0375, then build_play_1211k.sh's list), built as
+  bb_apk_rebuild.sh does. Application ID `com.sonionv2.ds3` (label "DS3 fork"), so it installs next to the official app. No shader recipes
+  (made from the game) and no game icon. Signing: secrets `DS3_KEYSTORE_BASE64`, `DS3_KEYSTORE_PASSWORD`, `DS3_KEY_ALIAS` (default
+  `ds3-native`); versionCode stays 42.
+- **Rebuild Tool** (only when the tool key changes: the pin, `patches/rebuild-tool`, `data/`, `tools/ci/`): Windows (artifact
+  `ds3-recomp-rebuild-tool-windows`: `bb-recomp.exe` + `Build DS3 library.bat`, which builds the library on a PC the way the app does on
+  the phone, keeps a cache in `output\.bbwork` and writes `output\logs\`) and Android (the app's package, `tools/ci/make_recomp_package.sh`;
+  no PGO profiles). Both are published as the release `ds3-recomp-tool`, which the APK job bundles.
+- Caches: LLVM for mingw and Android (the first run builds them: hours), the app's third-party libraries, header packages and a compiler
+  cache (ccache), so later builds only compile what changed.
+- `patches/rebuild-tool/0011-player-opt-level-and-cache.patch` (this fork): `-O0..-O3` and `--cache` for the PC front end.
