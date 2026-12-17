@@ -330,3 +330,4 @@
 0526-ds3-weak-anchor-low-standard.patch
 0527-fork-early-submit-default.patch
 0528-fork-idle-submit.patch
+0529-fork-idle-submit-off-wait-trace.patch

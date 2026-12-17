@@ -1,0 +1,46 @@
+From: sonionv2 fork <noreply@anthropic.com>
+Subject: [PATCH] Fork (0529): idle submit off by default (more GPU idle on the
+ Thor), Debug options switches for it and for a GPU wait trace (BB_WAIT_TRACE)
+
+--- a/tools/android/run-bionic.sh
++++ b/tools/android/run-bionic.sh
+@@ -379,6 +379,8 @@
+ # Diagnostics (off by default).
+ if [ "$(setting debug_frame_stats)" = 1 ]; then export BB_FRAME_STATS=1; dbg_stats=on; fi
+ if [ "$(setting debug_gpu_profile)" = 1 ]; then export BB_GPU_PROFILE=1; dbg_profile=on; fi
++# Fork (0529): which call stacks make the GPU command thread wait for the GPU ("GPU ticks" in the frame stats).
++if [ "$(setting debug_wait_trace)" = 1 ]; then export BB_WAIT_TRACE=1; echo "Debug: GPU wait trace on (BB_WAIT_TRACE=1)"; fi
+ echo "Debug: fault prepare $dbg_prepare, smart drain $dbg_drain, sleeping lock $dbg_lock, FIFO VRAM copies $dbg_fifo, frame stats $dbg_stats, GPU profile $dbg_profile"
+ # ---- Online play: none (DS3 port, 0279: libbbnet20.so is not shipped). Every online variable is dropped, so the
+ # runtime never looks for the module (runtime_net.c needs BB_ONLINE=1). ----
+@@ -777,11 +779,12 @@
+     fi
+     # Fork (0528): early submit (0320) never runs for DS3: without honest labels the guest waits in
+     # WaitGpuIdle, not WaitPreviousFrame. Idle submit sends recorded work when the GPU has caught up or
+-    # the decoder runs dry. bbport.ini ds3_idle_submit=0 turns it off.
++    # the decoder runs dry. Fork (0529): off by default (Thor, same route: GPU idle 3.2 -> 4.7 ms a frame,
++    # 2.1 -> 2.8 submissions a frame, 43.9 -> 41.8 FPS); the Debug options' "Idle submit" (ds3_idle_submit=1).
+     if [ -z "${DS3_IDLE_SUBMIT+x}" ]; then
+-        if [ "$(setting ds3_idle_submit)" = 0 ]; then export DS3_IDLE_SUBMIT=0; else export DS3_IDLE_SUBMIT=1; fi
++        if [ "$(setting ds3_idle_submit)" = 1 ]; then export DS3_IDLE_SUBMIT=1; else export DS3_IDLE_SUBMIT=0; fi
+     fi
+-    echo "Gnm: idle submit $DS3_IDLE_SUBMIT (DS3_IDLE_SUBMIT; bbport.ini ds3_idle_submit=0 turns it off)"
++    echo "Gnm: idle submit $DS3_IDLE_SUBMIT (DS3_IDLE_SUBMIT; Debug options: Idle submit, bbport.ini ds3_idle_submit=1)"
+     echo "Gnm: early submit $DS3_EARLY_SUBMIT (DS3_EARLY_SUBMIT; bbport.ini ds3_early_submit=0 turns it off)"
+     echo "DMA image copies: $DS3_DMA_IMAGE_COPY (DS3_DMA_IMAGE_COPY)"
+     # Stage 2: the hot page set (region_manager.h: 256 KiB windows that take write faults 3 frames in a row stay
+--- a/tools/android/frontend/src/com/lazaer/ds3/DebugDialog.java
++++ b/tools/android/frontend/src/com/lazaer/ds3/DebugDialog.java
+@@ -64,10 +64,12 @@
+     }
+     private static final String[][] GPU_TESTS={
+         {"ds3_discard_kill","Discard as kill","Shaders end a discarded pixel with a plain kill instead of demote-to-helper (a test for GPU hangs on alpha-tested surfaces).","0"},
++        {"ds3_idle_submit","Idle submit (fork test)","Recorded GPU work is sent as soon as the GPU runs out of work, not at the next sync point.","0"},
+     };
+     private static final String[][] DIAGNOSTICS={
+         {"debug_frame_stats","Frame statistics in the log","Timing and counters per second.","0"},
+         {"debug_gpu_profile","GPU time per pass in the log (costs FPS)","Each pass is timed: the game runs slower.","0"},
++        {"debug_wait_trace","GPU wait trace in the log (fork)","Which code makes the game wait for the GPU mid-frame (costs a little speed).","0"},
+     };
+ 
+     private final Activity activity;
