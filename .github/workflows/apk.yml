@@ -161,9 +161,21 @@ jobs:
         run: |
           key="$RUNNER_TEMP/ds3.keystore"; pass="$RUNNER_TEMP/ds3.pass"; alias=${KEY_ALIAS:-ds3-native}
           if [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+            # Spaces and line breaks from a copy and paste are dropped before decoding.
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$key" \
+              || { echo "::error::DS3_KEYSTORE_BASE64 is not valid base64 (copy it again from PowerShell)"; exit 1; }
+            echo "Keystore: $(stat -c %s "$key") bytes, $(file -b "$key" | cut -c1-60)"
             printf '%s' "$KEYSTORE_PASSWORD" > "$pass"
-            keytool -list -keystore "$key" -storepass "$KEYSTORE_PASSWORD" -alias "$alias" > /dev/null
+            if ! out=$(keytool -list -keystore "$key" -storepass:file "$pass" 2>&1); then
+              echo "::error::keytool cannot open the keystore: $(printf '%s' "$out" | grep -i -m1 -E 'error|exception' | cut -c1-200) (wrong DS3_KEYSTORE_PASSWORD, or not the keystore file)"
+              exit 1
+            fi
+            aliases=$(keytool -list -v -keystore "$key" -storepass:file "$pass" 2>/dev/null | sed -n 's/^Alias name: //p' | tr '\n' ' ')
+            echo "Aliases in the keystore: $aliases"
+            if ! keytool -list -keystore "$key" -storepass:file "$pass" -alias "$alias" > /dev/null 2>&1; then
+              echo "::error::The keystore has no key named '$alias' (it has: $aliases). Add the secret DS3_KEY_ALIAS with one of those names."
+              exit 1
+            fi
           else
             echo "::warning::No DS3_KEYSTORE_BASE64 / DS3_KEYSTORE_PASSWORD secrets: signed with a throwaway key (the next build with the fixed key needs one uninstall)."
             head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$pass"
