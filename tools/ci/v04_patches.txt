@@ -328,3 +328,4 @@
 0522-ds3-mapped-builds-app.patch
 0523-ds3-stale-image-import.patch
 0526-ds3-weak-anchor-low-standard.patch
+0527-fork-early-submit-default.patch

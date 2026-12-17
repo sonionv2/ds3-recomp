@@ -1,0 +1,23 @@
+From: sonionv2 fork <noreply@anthropic.com>
+Subject: [PATCH] Fork (0527): DS3_EARLY_SUBMIT on by default (bbport.ini
+ ds3_early_submit=0 turns it off): the Thor's GPU profile shows ~2.2 ms a frame
+ of GPU idle between the frame's two submissions while the guest waits for the
+ previous frame
+
+--- a/tools/android/run-bionic.sh
++++ b/tools/android/run-bionic.sh
+@@ -768,6 +768,14 @@
+     # the likely route of the two 720p targets DS3 refreshes every frame: the "Image refreshes:" line now names
+     # what wrote them).
+     export DS3_DMA_IMAGE_COPY="${DS3_DMA_IMAGE_COPY:-1}"
++    # Fork (0527): early submit on by default (0320, vk liverpool.cpp). The GPU profile on the Thor shows ~2.2 ms
++    # a frame of "GPU idle between submissions" (2 submissions a frame) while the guest waits ~13 ms for the
++    # previous frame: what it handed over goes to the GPU when it starts waiting, not at the next fence.
++    # bbport.ini ds3_early_submit=0 turns it off.
++    if [ -z "${DS3_EARLY_SUBMIT+x}" ]; then
++        if [ "$(setting ds3_early_submit)" = 0 ]; then export DS3_EARLY_SUBMIT=0; else export DS3_EARLY_SUBMIT=1; fi
++    fi
++    echo "Gnm: early submit $DS3_EARLY_SUBMIT (DS3_EARLY_SUBMIT; bbport.ini ds3_early_submit=0 turns it off)"
+     echo "DMA image copies: $DS3_DMA_IMAGE_COPY (DS3_DMA_IMAGE_COPY)"
+     # Stage 2: the hot page set (region_manager.h: 256 KiB windows that take write faults 3 frames in a row stay
+     # writable and are uploaded once per epoch) holds 32 MiB instead of 8: DS3 filled 8 MiB and refused ~17
