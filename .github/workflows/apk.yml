@@ -193,7 +193,10 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf .local-deps/android/recomp/android
-          bash tools/android/fetch_bundled_drivers.sh
+          # gnu.org often times out from GitHub's runners. The tree already has the same GPL-3.0 text (the script checks its sha256).
+          mkdir -p .local-deps/android/drivers
+          cp tools/android/mesa-patches/v37/LICENSE.GPL-3.0 .local-deps/android/drivers/GPL-3.0.txt
+          for try in 1 2 3; do bash tools/android/fetch_bundled_drivers.sh && break; [[ $try == 3 ]] && exit 1; sleep 20; done
           python3 tools/android/build_release_runtime.py | tail -1
           BB_RUNTIME_ARCHIVE="$PWD/out/release/runtime.tar.gz" BB_SKIP_MAKO=1 bash tools/android/build_frontend.sh
           mkdir -p ../out
