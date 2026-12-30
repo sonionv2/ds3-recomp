@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ninja-build cmake clang lld pkg-config python3-pil \
             glslang-tools zip unzip xz-utils zstd patchelf ripgrep ccache
 
-      - name: Source (Bloodborne-Android at its pin + the v0.4 patches)
+      - name: Source (Bloodborne-Android at its pin + tools/ci/v04_patches.txt)
         run: bash tools/ci/prepare_bb_android.sh bba
 
       - name: App ID, label and version
@@ -47,8 +47,9 @@ jobs:
                  -e "s/android:authorities=\"com.lazaer.ds3.reports\"/android:authorities=\"$APP_ID.reports\"/" \
                  -e "s/<application android:debuggable=\"true\" android:label=\"Dark Souls III\"/<application android:debuggable=\"true\" android:label=\"$APP_LABEL\"/" "$m"
           grep -q "package=\"$APP_ID\"" "$m" && grep -q "authorities=\"$APP_ID.reports\"" "$m" && grep -q "label=\"$APP_LABEL\"" "$m"
-          # The release build takes the game's icon from game/CUSA03173 (a user-owned file); CI has none: the drawable icon.
-          sed -i "s/^    raise SystemExit('Release build needs the user-owned game icon.*/    pass/" tools/android/build_frontend.sh
+          # The app's icon (0538: a release build needs DS3_APP_ICON) and its launcher sizes, as upstream's bb_apk_rebuild.sh.
+          python3 -I ../tools/wsl/ds3_icon.py ../tools/branding/ds3_icon.png tools/android/frontend/res
+          echo "DS3_APP_ICON=$GITHUB_WORKSPACE/tools/branding/ds3_icon.png" >> "$GITHUB_ENV"
           base=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$m")
           echo "BB_VERSION_NAME=$base-fork.${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
@@ -215,6 +216,7 @@ jobs:
           name="ds3-recomp-fork-${GITHUB_SHA::7}.apk"
           cp out/thor/frontend/DS3.apk "../out/$name"
           "$BB_ANDROID_SDK/build-tools/35.0.0/apksigner" verify "../out/$name"
+          python3 -I ../tools/release/check_apk_icons.py "../out/$name"
           (cd ../out && sha256sum "$name" > "$name.sha256" && ls -la)
 
       - uses: actions/upload-artifact@v4

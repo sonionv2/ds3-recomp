@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DS3 fork <noreply@users.invalid>
+Date: Wed, 30 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Fork (0530): a heavy scene's uploads in play no longer keep a load on (DS3_PLAY_STAGED_MB)
+
+DS3-logs-20261230-002025 (AYN Thor, 8 GB, a0e420b, BB_WAIT_TRACE=1): heavy scenes stage 65-120 MiB a frame in play. Each frame
+over BB_LOAD_STAGED_MB (96) extended the last load by its 10 s hold, so one lasted 72 s, and StagingBufferPool::Throttle then
+waited for an idle GPU about once a frame: 47-60% of bb:DrawRec's time in seven 5 s windows, at 19-24 FPS.
+Now, over 5 s (BB_LOAD_STAGED_WITHIN_S) after the last new-GPU-memory signal, a frame is a load's only from DS3_PLAY_STAGED_MB
+staged (the default: twice BB_LOAD_STAGED_MB, 192 on Standard; 0: as before; bbport.ini ds3_play_staged_mb). Unchanged: how a load
+starts, its 64 MiB budget while it is on, file reads that hold it, the pacer, and frames over 192 MiB (real loads stage 264-485).
+Only with DS3_LOAD_WEAK_ANCHOR=1 (Low and Standard); High is as before. On top of 0529-fork.
+---
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.cpp
+@@ -146,6 +146,17 @@
+     // Needs the new-memory signal (BB_LOAD_NEW_MB=0 leaves it without an anchor: the old rule).
+     weak_anchor =
+         load_by_new_memory && load_new_bytes != 0 && env_number("DS3_LOAD_WEAK_ANCHOR", 0) != 0;
++    // Fork (0530): heavy scenes re-upload 65-120 MiB a frame in play. On the Thor (8 GB) every frame
++    // over BB_LOAD_STAGED_MB (96) extended the last load by its 10 s hold: one lasted 72 s, most of
++    // it with next to no new GPU memory, and the 64 MiB budget's waits (each until the GPU is idle)
++    // took 47-60% of bb:DrawRec's time, at 19-24 FPS. Now such a frame counts only within
++    // BB_LOAD_STAGED_WITHIN_S (5) s of the new-GPU-memory signal; later it must stage
++    // DS3_PLAY_STAGED_MB (twice BB_LOAD_STAGED_MB: 192; play was seen up to 181, real loads stage
++    // 264-485). So 0136's case, a 301 MiB frame long after the last new memory, still waits. While
++    // a load is on its budget is the same as before. 0: 0360's rule. Needs DS3_LOAD_WEAK_ANCHOR=1.
++    play_staged_bytes =
++        weak_anchor ? env_number("DS3_PLAY_STAGED_MB", 2 * (load_staged_bytes >> 20)) * 1_MB : 0;
++    load_staged_within = std::chrono::seconds(env_number("BB_LOAD_STAGED_WITHIN_S", 5));
+     pace_rate = env_number("BB_LOAD_PACE_MB_S", bloodborne ? 0 : 96) * 1_MB;
+     pace_burst = static_cast<s64>(std::max<u64>(env_number("BB_LOAD_PACE_BURST_MB", 128), 16) * 1_MB);
+     pace_tokens = pace_burst;
+@@ -185,6 +196,11 @@
+                         "a frame's staging extends a load but starts none (that frame alone gets "
+                         "the budget; DS3_LOAD_WEAK_ANCHOR=1)\n",
+                         seconds_of(load_file_within));
++            std::printf("Load pacer (fork 0530): over %llu s after new GPU memory a frame is a "
++                        "load's only from %llu MiB staged (DS3_PLAY_STAGED_MB; 0: from %llu always)\n",
++                        seconds_of(load_staged_within),
++                        (unsigned long long)(play_staged_bytes >> 20),
++                        (unsigned long long)(load_staged_bytes >> 20));
+         }
+     } else {
+         std::printf("a large or chunked upload in the last %llu frames; also %llu MiB staged in a "
+@@ -645,7 +661,7 @@
+         const auto now = Clock::now();
+         NoteNewMemory(now);
+         if (load_staged_bytes != 0 && frame_staged >= load_staged_bytes) {
+-            if (!weak_anchor || LoadingAt(now)) {
++            if (StagedLikeALoad(now) && (!weak_anchor || LoadingAt(now))) { // fork (0530)
+                 MarkLoad(LoadReason::Staging, now, frame_staged);
+             } else {
+                 ++staging_not_load_frames; // 0360: not loading: a play frame, not a load
+@@ -727,6 +743,16 @@
+     return last_load_frame != 0 && frame - last_load_frame < LOAD_FRAMES;
+ }
+ 
++bool StagingBufferPool::StagedLikeALoad(Clock::time_point now) const noexcept {
++    // Fork (0530): see the constructor.
++    if (load_staged_bytes == 0 || frame_staged < load_staged_bytes) {
++        return false;
++    }
++    return play_staged_bytes == 0 || frame_staged >= play_staged_bytes ||
++           (last_new_memory_time != Clock::time_point{} &&
++            now - last_new_memory_time < load_staged_within);
++}
++
+ void StagingBufferPool::NoteNewMemory(Clock::time_point now) {
+     // Images and arena residency: the Vulkan memory a load makes (the kernel cannot page it out).
+     // Only growth counts; what was made before the first look is not paced.
+@@ -1228,7 +1254,8 @@
+     // (what it staged, not what comes: an estimate ahead would take gameplay frames for loads).
+     // 0360: it extends a load that is on and starts none; outside a load the frame gets the upload
+     // budget for itself below (TickFrame counts those frames).
+-    const bool staged_frame = load_staged_bytes != 0 && frame_staged >= load_staged_bytes;
++    // Fork (0530): a play frame's re-uploads are not a load's (`now` is read: load_staged_bytes).
++    const bool staged_frame = StagedLikeALoad(now);
+     if (staged_frame && (!weak_anchor || LoadingAt(now))) {
+         MarkLoad(LoadReason::Staging, now, frame_staged);
+     }
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.h b/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.h
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_staging_buffer_pool.h
+@@ -308,6 +308,11 @@
+     /// load such a frame gets the upload budget for itself (0136's protection against one big
+     /// burst) with no hold and no file chain. 0 (the default for now): 0136's rule.
+     bool weak_anchor = false;
++    /// Fork (0530): what a frame must stage to count as a load's once no new GPU memory came for
++    /// load_staged_within; less is play (0: off, 0360's rule).
++    u64 play_staged_bytes = 0;
++    Clock::duration load_staged_within{};
++    [[nodiscard]] bool StagedLikeALoad(Clock::time_point now) const noexcept;
+     Clock::time_point last_new_memory_time{}; ///< the last new-GPU-memory signal
+     u64 staging_not_load_frames = 0;      ///< frames whose staging was not taken for a load
+ 
+diff --git a/tools/android/run-bionic.sh b/tools/android/run-bionic.sh
+--- a/tools/android/run-bionic.sh
++++ b/tools/android/run-bionic.sh
+@@ -1399,6 +1399,14 @@
+     #                      #12 (Poco F6, Low, v0.3): all 5 loads in play were started by 64-69 MiB staging frames and held
+     #                      by the High Wall's file streaming: 1,203 waits for the 64 MiB load budget, 34 s in 2 minutes.
+     #                      Real loads still start by new GPU memory, so the first load keeps its 64 MiB budget.
++    #   DS3_PLAY_STAGED_MB  Fork (0530): with the weak anchor, over 5 s after new GPU memory a frame is a load's only
++    #                      from this many MiB staged (the code's default: twice BB_LOAD_STAGED_MB; 0: as before). Heavy
++    #                      scenes stage 65-120 MiB a frame and kept a load on for 72 s: 19-24 FPS on the 8 GB Thor.
++    #                      bbport.ini ds3_play_staged_mb=<MiB>, for A/B tests.
++    if [ -z "${DS3_PLAY_STAGED_MB+x}" ]; then
++        ds3_play_staged=$(setting ds3_play_staged_mb)
++        case $ds3_play_staged in ''|*[!0-9]*) ;; *) export DS3_PLAY_STAGED_MB="$ds3_play_staged" ;; esac
++    fi
+     ds3_choice ctrl_memory_profile auto auto low standard high
+     if [ "$ds3_on" = auto ]; then
+         ds3_memory=$ds3_def_memory; ds3_mem_from="auto: $ds3_mem_how"

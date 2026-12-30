@@ -1,6 +1,7 @@
-# The bb-android patches of the v0.4 release (tools/wsl/build_play_1211k.sh), in the order they are applied to Bloodborne-Android at
+# The bb-android patches of the v0.5.3 release (tools/wsl/build_test_1229f.sh; the file keeps its v0.4 name), in the order they are applied to Bloodborne-Android at
 # its pin (upstream/PINS.txt) after build_bb_android.sh's edits (tools/ci/apply_bb_android.sh): the tree of APK 0379 (every patch up
-# to 0379 but 0340 and 0375), then the release's list. Checked to apply cleanly, every patch, on 2026-12-16.
+# to 0379 but 0340 and 0375), then the release's list. Then this fork's
+# own patches (05NN-fork-*), which always come last. Checked to apply cleanly, every patch, on 2026-12-30.
 0001-s10-bda-table-stand-in-and-arena-report.patch
 0002-s10-lazy-host-tables.patch
 0003-s10-arena-pages-merge-and-free.patch
@@ -328,6 +329,23 @@
 0522-ds3-mapped-builds-app.patch
 0523-ds3-stale-image-import.patch
 0526-ds3-weak-anchor-low-standard.patch
+0527-ds3-8xx-auto-medium.patch
+0528-ds3-aa-greyed-gsr2-fill-default.patch
+0529-ds3-touch-drag-to-look.patch
+0538-ds3-own-app-icon.patch
+0540-ds3-pad-android-key-layout.patch
+0541-ds3-zero-render-area.patch
+0542-ds3-touch-two-fingers-one-stick.patch
+0544-ds3-image-list-growth.patch
+0546-ds3-cpu-cuts.patch
+0547-ds3-8xx-copy-dest-cull-more.patch
+0548-ds3-cpu-cuts-7xx-auto.patch
+0549-ds3-lighting-raw-test.patch
+0552-ds3-preset-shadows.patch
+0553-ds3-menu-signature.patch
+0554-ds3-shadows-off-local-shadows.patch
+0555-ds3-local-shadows-preset.patch
 0527-fork-early-submit-default.patch
 0528-fork-idle-submit.patch
 0529-fork-idle-submit-off-wait-trace.patch
+0530-fork-play-uploads-not-a-load.patch
