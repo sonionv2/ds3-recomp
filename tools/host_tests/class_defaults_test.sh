@@ -5,11 +5,13 @@
 # and environment, and checks the exported variables of each case against the expected ones below.
 # With --base <run-bionic.sh before 0416> (e.g. the APK 0413b's), every case marked "same" must also export exactly
 # what the base script exports: the claim that nothing changes outside the Adreno 6xx class.
-# COPY_DEST: 0419 (DS3_COPY_DEST_IMAGE=1 on an Adreno 7xx only); a script without 0419 exports none, so its 7xx cases
+# COPY_DEST: 0419 (DS3_COPY_DEST_IMAGE=1 on an Adreno 7xx only; 0547 adds the Adreno 8xx); a script without 0419 exports none, so its 7xx cases
 # fail on that field alone.
 # PRESET: 0422's performance preset in effect (ds3_preset: low, medium, high or other; unset before 0422). Its Auto keeps
 # every class's values of before 0422 except an Adreno 8xx's (high: the frame-rate unlock on). COPY_DEST and PRESET are
 # left out of the --base comparison (newer than any base).
+# CUTS: 0546's five CPU cuts, on by Auto on an Adreno 7xx only (0548), in a line of its own (not in the --base
+# comparison): every case checks the five values and the "CTRL options:" line's text about them.
 # Usage: bash tools/host_tests/class_defaults_test.sh <run-bionic.sh> [--base <file>] [--sh <shell>] [-v]
 #   --sh: the shell that runs the script's code (dash by default; the phone's is mksh). -v: print every case's lines.
 # Exit 0 when every case matches; 1 on any mismatch, a shell error (unset variable, command not found) or a case
@@ -47,6 +49,9 @@ extract() {
     echo 'set -eu'
     echo 'game_kind=ds3'
     echo 'BB_AOT=/nonexistent/libbbaot.so'
+    # bb-android 0528 (Fill screen on by default) runs the fill block, which reads the output size the full script sets
+    # first: a 16:9 output here, so nothing to fill (as before 0528, when the block was skipped).
+    echo 'output=1920x1080 output_w=1920 output_h=1080'
     echo 'cat() { if [ "$1" = /sys/class/kgsl/kgsl-3d0/gpu_model ]; then [ -n "$FAKE_GPU" ] && printf "%s\n" "$FAKE_GPU"; return 0; fi; command cat "$@"; }'
     echo 'getprop() { printf "%s\n" "$FAKE_SOC"; }'
     echo 'meminfo_mb() { echo "$FAKE_MEM_MB"; }'
@@ -59,6 +64,7 @@ extract() {
     sed -n "${c},${d}p" "$f"
     echo 'fi'
     echo 'echo "ENV: SCENE=${DS3_SCENE_RES-unset} UPSCALER=${DS3_UPSCALER-unset} CULL_MORE=${DS3_CLUSTER_CULL_MORE-unset} LOD_GEN=${DS3_LOD_GEN-unset} PX=${DS3_LOD_GEN_PX-unset} CHARS=${DS3_LOD_GEN_CHARACTERS-unset} LOD_CULL=${DS3_LOD_CULL-unset} LOD_MB=${DS3_LOD_GEN_MB-unset} GSR2=${DS3_GSR2_SCALE-unset} FOLIAGE=${DS3_FOLIAGE-unset} ARENA=${BB_NONSPARSE_ARENA_MB-unset} UNLOCK=${DS3_FPS_UNLOCK-unset} COPY_DEST=${DS3_COPY_DEST_IMAGE-unset} PRESET=${ds3_preset-unset}"'
+    echo 'echo "CUTS: ${BB_PREP_WAKE_ONE-unset} ${BB_COPYFILTER_EXACT_DROP-unset} ${BB_MUTEX_SPIN_US-unset} ${BB_PACER_RET_DIRECT-unset} ${BB_PUSH_HASH_WORDS-unset}"'
     echo 'echo "STATE: $(tr "\n" " " < "$base/ctrl-defaults.state" 2>/dev/null)"'
   } > "$out"
 }
@@ -73,6 +79,17 @@ HAS0463=0; grep -q 'ds3_gpu_kind' "$RB" && HAS0463=1
 # unlocked. The cases below are written for 0458-0479; with 0480 in the script check() turns their medium/high Autos
 # into 0480's (a scene, upscaler, GSR 2 scale or unlock given in the case's bbport.ini or environment stays).
 HAS0480=0; grep -q 'medium) ds3_p_scene=960x540 ds3_p_upscaler=temporal' "$RB" && HAS0480=1
+# bb-android 0527 (the owner, 2026-12-12): an Adreno 8xx's Auto is medium, not high (the 8 Elite's sustained GPU clock,
+# s25pw_1211e). check() turns the 8xx cases' high Auto into medium before 0480's rewrite gives medium's values.
+HAS0527=0; grep -q '8) ds3_preset_auto=medium' "$RB" && HAS0527=1
+# bb-android 0547 (2026-12-28): the copy destinations and the cull on more shaders on by default on an Adreno 8xx too.
+# check() turns the two fields of the 8xx cases on; the 0547-only cases are skipped without it.
+HAS0547=0; grep -q 'DS3 port (0547)' "$RB" && HAS0547=1
+# bb-android 0548 (2026-12-29): the five CPU cuts by Auto on an Adreno 7xx; the *_cuts_* cases are skipped without it.
+HAS0548=0; grep -q 'DS3 port (0548)' "$RB" && HAS0548=1
+CUTS_OFF='unset unset unset unset unset'
+CUTS_7XX='1 1 2 1 1'
+CUTS_7XX_LOG='; CPU cuts (Adreno 7xx; BB_PREP_WAKE_ONE=1 BB_COPYFILTER_EXACT_DROP=1 BB_MUTEX_SPIN_US=2 BB_PACER_RET_DIRECT=1 BB_PUSH_HASH_WORDS=1)'
 OLD_OTHER="SCENE=unset UPSCALER=off CULL_MORE=unset LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=32 GSR2=unset FOLIAGE=unset ARENA=8 UNLOCK=unset COPY_DEST=unset PRESET=other"
 
 # run SCRIPT NAME GPU SOC MEM INI ENVS: the case's output in $T/NAME.SCRIPT.out, the exit status returned.
@@ -87,9 +104,19 @@ run() {
 }
 
 fails=0; n=0
-# check NAME GPU SOC MEM INI ENVS SAME EXPECTED_ENV [EXPECTED_STATE_SUBSTRING]
+# check NAME GPU SOC MEM INI ENVS SAME EXPECTED_ENV [EXPECTED_STATE_SUBSTRING [EXPECTED_CUTS EXPECTED_CUTS_LOG]]
+# EXPECTED_CUTS: by default 0548's Auto for the case's GPU: the five on an Adreno 7xx, none (and no log text) elsewhere.
 check() {
-  local name=$1 gpu=$2 soc=$3 mem=$4 ini=$5 envs=$6 same=$7 want=$8 state=${9:-} got rc bad=
+  local name=$1 gpu=$2 soc=$3 mem=$4 ini=$5 envs=$6 same=$7 want=$8 state=${9:-} cuts=${10:-} cutslog=${11:-} got rc bad=
+  if [ $HAS0548 = 0 ]; then
+    case $name in *_cuts_*) echo "skip $name (needs 0548 in the script)"; return ;; esac
+    cuts=$CUTS_OFF
+  elif [ -z "$cuts" ]; then
+    case $gpu:$soc in
+      Adreno7*|:SM8550|:SM7550) cuts=$CUTS_7XX cutslog=$CUTS_7XX_LOG ;;
+      *) cuts=$CUTS_OFF ;;
+    esac
+  fi
   if [ $HAS0463 = 0 ]; then
     case $name in
       soc_only_sm8750|adreno720_8gb|soc_only_sm7550|adreno650_8gb) echo "skip $name (needs 0463 in the script)"; return ;;
@@ -102,6 +129,17 @@ check() {
       case $want in *PRESET=medium|*PRESET=high) want=$(printf '%s' "$want" | sed 's/^SCENE=1280x720 /SCENE=unset /') ;; esac ;;
     esac
     state=$(printf '%s' "$state" | sed 's/ctrl_preset_medium=scene:1280x720,/ctrl_preset_medium=scene:native,/; s/ctrl_preset_high=scene:1280x720,/ctrl_preset_high=scene:native,/')
+  fi
+  if [ $HAS0547 = 0 ]; then
+    case $name in adreno830_by_hand_off|adreno840_12gb) echo "skip $name (needs 0547 in the script)"; return ;; esac
+  else
+    case $name in adreno830_12gb|soc_only_sm8750) want=$(printf '%s' "$want" | sed 's/ CULL_MORE=unset / CULL_MORE=1 /; s/ COPY_DEST=unset / COPY_DEST=1 /') ;; esac
+  fi
+  if [ $HAS0527 = 1 ]; then
+    case $name in adreno830_12gb|soc_only_sm8750|adreno830_by_hand_off|adreno840_12gb)
+      want=$(printf '%s' "$want" | sed 's/ PRESET=high$/ PRESET=medium/')
+      state=$(printf '%s' "$state" | sed 's/ctrl_perf_preset_auto=high ctrl_perf_preset_active=high /ctrl_perf_preset_auto=medium ctrl_perf_preset_active=medium /') ;;
+    esac
   fi
   if [ $HAS0480 = 1 ]; then
     case $want in
@@ -123,6 +161,10 @@ check() {
   [ $rc = 0 ] || bad="$bad script exit $rc;"
   grep -qE 'parameter not set|unbound variable|not found|syntax error|bad substitution' "$T/$name.new.out" && bad="$bad shell error;"
   [ "$got" = "$want" ] || bad="$bad ENV differs;"
+  local c; c=$(grep '^CUTS: ' "$T/$name.new.out" | sed 's/^CUTS: //')
+  [ "$c" = "$cuts" ] || bad="$bad CUTS '$c', not '$cuts';"
+  if [ -n "$cutslog" ]; then grep '^CTRL options: ' "$T/$name.new.out" | grep -qF "$cutslog" || bad="$bad the log lacks '$cutslog';"
+  elif grep -q 'CPU cuts' "$T/$name.new.out"; then bad="$bad the log names the CPU cuts;"; fi
   if [ -n "$state" ] && ! grep -q "^STATE: .*$state" "$T/$name.new.out"; then bad="$bad STATE lacks '$state';"; fi
   if [ "$same" = same ] && [ -n "$BASE" ]; then
     run base "$name" "$gpu" "$soc" "$mem" "$ini" "$envs"
@@ -208,6 +250,11 @@ check adreno830_12gb Adreno830v2 SM8750 11300 "" "" new \
 # an Adreno 650 keeps the 6xx class (its Turnip sysmem is in TU_DEBUG, not in these variables).
 check soc_only_sm8750 "" SM8750 11300 "" "" new \
   "SCENE=1280x720 UPSCALER=off CULL_MORE=unset LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=32 GSR2=unset FOLIAGE=unset ARENA=unset UNLOCK=1 COPY_DEST=unset PRESET=high"
+# 0547: on an Adreno 8xx a value set by hand (0) wins over each of the two Autos; an Adreno 840 is the same class.
+check adreno830_by_hand_off Adreno830v2 SM8750 11300 "" "DS3_COPY_DEST_IMAGE=0;DS3_CLUSTER_CULL_MORE=0" new \
+  "SCENE=1280x720 UPSCALER=off CULL_MORE=0 LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=32 GSR2=unset FOLIAGE=unset ARENA=unset UNLOCK=1 COPY_DEST=0 PRESET=high"
+check adreno840_12gb Adreno840v1 SM8850 11300 "" "" new \
+  "SCENE=1280x720 UPSCALER=off CULL_MORE=1 LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=32 GSR2=unset FOLIAGE=unset ARENA=unset UNLOCK=1 COPY_DEST=1 PRESET=high"
 check adreno720_8gb Adreno720v1 SM7550 7600 "" "" new \
   "SCENE=640x360 UPSCALER=temporal CULL_MORE=1 LOD_GEN=1 PX=3.00 CHARS=1 LOD_CULL=1 LOD_MB=256 GSR2=720 FOLIAGE=unset ARENA=8 UNLOCK=unset COPY_DEST=1 PRESET=low"
 check soc_only_sm7550 "" SM7550 7600 "" "" new \
@@ -269,5 +316,21 @@ check s10_preset_bogus Adreno640v2 SM8150 7460 "ctrl_perf_preset=ultra" "" new \
 check thor_preset_low_memlow Adreno740v2 SM8550 11210 "ctrl_perf_preset=low;ctrl_memory_profile=low" "" new \
   "SCENE=640x360 UPSCALER=temporal CULL_MORE=1 LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=64 GSR2=720 FOLIAGE=unset ARENA=8 UNLOCK=unset COPY_DEST=1 PRESET=low" \
   'ctrl_preset_low=scene:640x360,upscaler:temporal,gsr2_res:fast,unlock:0,lod_gen:off,lod_gen_px:,lod_gen_chars:,foliage:full '
+# 0548: the five CPU cuts by class (every case above checks its class's Auto too). Class 7 with each switch set by hand
+# to 0, then with some set by hand (one empty) and the rest by Auto; classes 6 and 8 and an unidentified GPU by Auto:
+# none; a value set by hand on class 8 passes through as it is.
+E7="SCENE=1280x720 UPSCALER=off CULL_MORE=1 LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=64 GSR2=unset FOLIAGE=unset ARENA=unset UNLOCK=1 COPY_DEST=1 PRESET=medium"
+E8="SCENE=960x540 UPSCALER=temporal CULL_MORE=1 LOD_GEN=unset PX=unset CHARS=unset LOD_CULL=unset LOD_MB=32 GSR2=720 FOLIAGE=unset ARENA=unset UNLOCK=unset COPY_DEST=1 PRESET=medium"
+check adreno740_cuts_auto Adreno740v2 SM8550 11210 "" "" new "$E7" "" "$CUTS_7XX" "$CUTS_7XX_LOG"
+check adreno740_cuts_hand_0 Adreno740v2 SM8550 11210 "" \
+  "BB_PREP_WAKE_ONE=0;BB_COPYFILTER_EXACT_DROP=0;BB_MUTEX_SPIN_US=0;BB_PACER_RET_DIRECT=0;BB_PUSH_HASH_WORDS=0" new "$E7" "" "0 0 0 0 0" \
+  '; CPU cuts (Adreno 7xx; BB_PREP_WAKE_ONE=0 (set by hand) BB_COPYFILTER_EXACT_DROP=0 (set by hand) BB_MUTEX_SPIN_US=0 (set by hand) BB_PACER_RET_DIRECT=0 (set by hand) BB_PUSH_HASH_WORDS=0 (set by hand))'
+check adreno740_cuts_hand_some Adreno740v2 SM8550 11210 "" "BB_COPYFILTER_EXACT_DROP=0;BB_MUTEX_SPIN_US=5;BB_PACER_RET_DIRECT=" new "$E7" "" "1 0 5  1" \
+  '; CPU cuts (Adreno 7xx; BB_PREP_WAKE_ONE=1 BB_COPYFILTER_EXACT_DROP=0 (set by hand) BB_MUTEX_SPIN_US=5 (set by hand) BB_PACER_RET_DIRECT= (set by hand) BB_PUSH_HASH_WORDS=1)'
+check adreno640_cuts_none Adreno640v2 SM8150 7460 "" "" new \
+  "$S6 CULL_MORE=1 LOD_GEN=1 PX=3.00 CHARS=1 LOD_CULL=1 LOD_MB=256 GSR2=720 FOLIAGE=unset ARENA=8 UNLOCK=unset COPY_DEST=unset PRESET=low" "" "$CUTS_OFF"
+check adreno830_cuts_none Adreno830v2 SM8750 11300 "" "" new "$E8" "" "$CUTS_OFF"
+check adreno830_cuts_hand_1 Adreno830v2 SM8750 11300 "" "BB_PREP_WAKE_ONE=1" new "$E8" "" "1 unset unset unset unset"
+check unknown_cuts_none "" "" 5600 "" "" new "$OLD_OTHER" "" "$CUTS_OFF"
 echo "class_defaults_test: $((n - fails)) of $n cases pass (shell $SH${BASE:+, base $BASE})"
 [ $fails = 0 ]
